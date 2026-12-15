@@ -22,3 +22,12 @@ footer{gap:26px;color:#96aabb;font-size:12px}footer span:last-child{margin-left:
 p{line-height:1.8;color:#aabac8;margin:6px 0}dialog{max-width:490px;background:#1d242e;color:white;border:1px solid #455361;border-radius:12px}dialog::backdrop{background:#0009}
 #props .row{margin-top:10px}#props button{margin-top:4px}
 @media print{body{display:block;min-width:0;background:white}body>*{display:none!important}body>svg{display:block!important;width:100%;height:94vh}}
+main{grid-template-columns:124px 1fr 268px}
+nav{display:grid;grid-template-columns:1fr 1fr;align-content:start;padding:9px 5px;gap:6px 3px}
+nav button{padding:9px 1px;font-size:12px;border:1px solid #303b47}
+nav button svg{width:23px;height:23px}
+.note{border-left:2px solid #64d7bd;padding-left:8px;font-size:12px}
+#swipe:not([hidden]){display:flex;position:absolute;top:72px;left:15px;right:15px;background:#16212bee;align-items:center;padding:8px 12px;gap:10px;border:1px solid #405263;border-radius:8px}
+#swipe span{max-width:23%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#7deace}
+#split{flex:1}
+@media(max-width:1100px){main{grid-template-columns:110px 1fr 240px}#name{width:116px}header{padding:0 8px;gap:4px}footer{gap:8px}}

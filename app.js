@@ -3,6 +3,7 @@ const $=id=>document.getElementById(id), click=(id,fn)=>$(id).onclick=fn;
 const board=$('board'),guide=$('guide'),single=['text','box','arrow'],two=['island','parking','taper','cross','stop','scale','measure'];
 const fresh=()=>({name:'未命名道路',w:1200,h:800,m:12,cal:false,image:'',alpha:100,light:100,hidden:[],locked:[],plans:[{name:'方案 A',items:[]}],index:0});
 let doc=fresh(),tool='select',sel=-1,draft=[],mouse,drag,pan=false,zoom=1,origin=[0,0],snap=true,grid=false,magnet;
+let compare='';
 let preset=defaults('line'),past=[],future=[],timer,revision=0;
 const items=()=>doc.plans[doc.index].items,current=()=>items()[sel],clone=o=>JSON.parse(JSON.stringify(o));
 const hint=s=>$('hint').textContent=s;
@@ -13,14 +14,14 @@ function historyStep(from,to){
  if(!from.length)return;
  to.push(snapshot());doc=from.pop();reset();changed();
 }
-function reset(){sel=-1;draft=[];drag=null;magnet=null;mouse=null;tool='select';hint('選取物件編輯，或拖入空拍圖建立專案')}
+function reset(){compare='';sel=-1;draft=[];drag=null;magnet=null;mouse=null;tool='select';hint('選取物件編輯，或拖入空拍圖建立專案')}
 function fit(){
  zoom=Math.min((board.clientWidth-44)/doc.w,(board.clientHeight-144)/doc.h);
  origin=[(board.clientWidth-doc.w*zoom)/2,(board.clientHeight-doc.h*zoom)/2];camera();
 }
 function camera(){
  $('view').setAttribute('transform','translate('+origin.join(' ')+') scale('+zoom+')');
- $('percent').textContent=+(zoom*100).toFixed(1)+'%';overlay();
+ $('percent').textContent=+(zoom*100).toFixed(1)+'%';positionSplit();overlay();
 }
 function scaleBy(f,p=[board.clientWidth/2,board.clientHeight/2]){
  const z=Math.min(120,Math.max(.001,zoom*f));
@@ -33,12 +34,50 @@ function draw(){
  const photo=$('photo');
  if(photo.getAttribute('href')!==doc.image)photo.setAttribute('href',doc.image);
  photo.style.opacity=doc.hidden[6]?0:doc.alpha/100;photo.style.filter='brightness('+doc.light+'%)';
- let html='';
- for(let l=5;l>=0;l--)if(!doc.hidden[l])items().forEach((o,i)=>{
- if(layerOf[o.type]===l)html+='<g data-id="'+i+'" '+(doc.locked[l]?'pointer-events="none"':'')+'>'+renderObject(o,doc.m)+'</g>';
- });
- $('drawing').innerHTML=html;overlay();
+ $('drawing').innerHTML=renderPlan(items(),true);
+ paintComparison();overlay();
 }
+function renderPlan(list,editable){
+ const groups=layers.map(()=>[]);
+ list.forEach((o,i)=>{
+  const l=layerOf[o.type];
+  if(!doc.hidden[l])groups[l].push('<g '+(editable?'data-id="'+i+'" ':'')+(doc.locked[l]?'pointer-events="none"':'')+'>'+renderObject(o,doc.m)+'</g>');
+ });
+ return groups.reverse().flat().join('');
+}
+function positionSplit(){
+ if(compare==='')return;
+ const x=(board.clientWidth*(+$('split').value/100)-origin[0])/zoom;
+ const top=-origin[1]/zoom,h=board.clientHeight/zoom;
+ const left=-origin[0]/zoom;
+ const mask=$('wipeMask'),line=$('wipeLine');
+ for(const [k,v] of Object.entries({x:left,y:top,width:Math.max(0,x-left),height:h})){mask.setAttribute(k,v);$('wipeBg').setAttribute(k,v)}
+ for(const [k,v] of Object.entries({x1:x,x2:x,y1:top,y2:top+h,'stroke-width':2/zoom}))line.setAttribute(k,v);
+}
+function paintComparison(){
+ const group=$('comparison');
+ $('swipe').hidden=compare==='';
+ if(compare===''){group.innerHTML='';return}
+ const other=compare==='base'?null:doc.plans[Number(compare)];
+ $('leftName').textContent=other?other.name:'原始底圖';
+ $('rightName').textContent=doc.plans[doc.index].name;
+ group.innerHTML='<defs><clipPath id="wipe"><rect id="wipeMask"/></clipPath></defs>'+
+  '<g clip-path="url(#wipe)"><rect id="wipeBg" fill="#12181f"/><use href="#paper"/>'+
+  (other?'<use href="#photo"/>'+renderPlan(other.items,false):'<image id="rawPhoto"/>')+
+  '</g><line id="wipeLine" stroke="#62ffce"/>';
+ if(!other){
+  const photo=$('rawPhoto');
+  photo.setAttribute('width',doc.w);photo.setAttribute('height',doc.h);photo.setAttribute('href',doc.image);
+ }
+ positionSplit();
+}
+$('split').oninput=positionSplit;
+$('compare').onchange=e=>{
+ const value=e.target.value;
+ reset();compare=value;refresh();
+ if(compare!=='')hint('比較中 · 拖動畫布平移，可匯出比較 PNG');
+};
+click('closeCompare',()=>choose('select'));
 function overlay(){
  const z=1/zoom,t=current(),points=t?t.p:draft;
  let html='';
@@ -59,12 +98,14 @@ function refresh(){
  $('name').value=doc.name;$('alpha').value=doc.alpha;$('light').value=doc.light;
  $('undo').disabled=!past.length;$('redo').disabled=!future.length;
  $('plan').replaceChildren(...doc.plans.map((a,i)=>new Option(a.name,i,false,i===doc.index)));
+ $('compare').replaceChildren(new Option('關閉比較',''),new Option('原始底圖','base'),...doc.plans.flatMap((a,i)=>i===doc.index?[]:[new Option(a.name,String(i))]));
+ $('compare').value=compare;
  $('ratio').textContent=(doc.cal?'已校正':'示意比例')+' · 1 m = '+(+doc.m.toFixed(3))+' px';
  $('count').textContent=items().length+' 個物件';
  $('layers').innerHTML=layers.map((n,i)=>'<div class="row layer"><span>'+n+'</span><button data-show="'+i+'" class="'+(doc.hidden[i]?'off':'')+'">'+(doc.hidden[i]?'隱藏':'顯示')+'</button>'+(i===6?'固定底圖':'<button data-lock="'+i+'" class="'+(doc.locked[i]?'off':'')+'">'+(doc.locked[i]?'鎖定':'可編輯')+'</button>')+'</div>').join('');
  for(const b of document.querySelectorAll('[data-tool]'))b.classList.toggle('active',b.dataset.tool===tool);
  $('scale').classList.toggle('active',tool==='scale');
- board.style.cursor=tool==='hand'?'grab':tool==='select'?'default':'crosshair';
+ board.style.cursor=compare!==''||tool==='hand'?'grab':tool==='select'?'default':'crosshair';
  properties();draw();
 }
 function properties(){
@@ -188,7 +229,7 @@ board.onpointerdown=e=>{
  if(e.button>1)return;
  document.activeElement?.blur?.();
  board.setPointerCapture(e.pointerId);
- if(e.button===1||pan||tool==='hand'){drag={kind:'pan',start:local(e),origin};return}
+ if(compare!==''||e.button===1||pan||tool==='hand'){drag={kind:'pan',start:local(e),origin};return}
  const p=position(e);
  if(tool!=='select'){
  if(tool==='junction'){
@@ -217,7 +258,10 @@ board.onpointermove=e=>{
  if(drag&&current()){
  const delta=sub(mouse,drag.start);
  if(!drag.moved){if(len(delta)*zoom<2)return;record();drag.moved=true}
- current().p=drag.original.map((p,j)=>drag.j<0?add(p,delta):j===drag.j?mouse:p);draw();
+ current().p=drag.original.map((p,j)=>drag.j<0?add(p,delta):j===drag.j?mouse:p);
+ const group=$('drawing').querySelector('[data-id="'+sel+'"]');
+ if(group)group.innerHTML=renderObject(current(),doc.m);
+ overlay();
  }else if(tool!=='select')overlay();
 };
 board.onpointerup=board.onpointercancel=()=>{const moved=drag?.moved;drag=null;magnet=null;if(moved)changed();else overlay()};
@@ -333,9 +377,19 @@ function exportDXF(){
 }
 async function output(format){
  if(format==='DXF')return exportDXF();
+ const both=format==='比較 PNG';
+ if(both&&compare==='')return hint('請先在右側選擇左側比較來源');
+ if(both)format='PNG';
  const svg=document.createElementNS(board.namespaceURI,'svg');
  svg.setAttribute('viewBox','0 0 '+doc.w+' '+doc.h);svg.setAttribute('width',doc.w);svg.setAttribute('height',doc.h);
  svg.append($('art').cloneNode(true));if(!doc.image||doc.hidden[6])svg.querySelector('image').remove();
+ if(both){
+  const group=$('comparison').cloneNode(true),x=doc.w*$('split').value/100;
+  for(const rect of group.querySelectorAll('rect'))for(const [k,v] of Object.entries({x:0,y:0,width:x,height:doc.h}))rect.setAttribute(k,v);
+  const line=group.querySelector('line');
+  for(const [k,v] of Object.entries({x1:x,x2:x,y1:0,y2:doc.h,'stroke-width':doc.w/600}))line.setAttribute(k,v);
+  svg.append(group);
+ }
  if(format==='PDF'){document.body.append(svg);window.print();svg.remove();return}
  const source=new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml;charset=utf-8'});
  if(format==='SVG')return download(source,'svg');
