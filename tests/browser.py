@@ -116,6 +116,36 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory() as temp:
     p.wait_for_timeout(850)
     p.reload()
     p.wait_for_function('items().length===6')
+    # Validate preview switches without modifying original data or export coordinates.
+    p.click('#new')
+    from base64 import b64decode
+    png=p.evaluate('''() => {
+        const c=document.createElement("canvas");c.width=5000;c.height=1100;
+        const ctx=c.getContext("2d");ctx.fillStyle="#558899";ctx.fillRect(0,0,c.width,c.height);
+        return c.toDataURL();
+    }''')
+    test_image=Path(temp)/'large.png'
+    test_image.write_bytes(b64decode(png.split(',')[1]))
+    p.locator('#file').set_input_files(test_image)
+    p.wait_for_function('document.querySelector("#quality").textContent.includes("快速預覽")')
+    assert p.locator('#photo').get_attribute('href')!=png
+    with p.expect_download() as down:
+        p.select_option('#export',label='SVG')
+    assert png in Path(down.value.path()).read_text()
+    for _ in range(5): p.click('#plus')
+    assert p.locator('#photo').get_attribute('href')==png
+    p.click('#new')
+    tool('road')
+    draw((400,700),(400,160))
+    p.keyboard.press('Enter')
+    tool('arrow')
+    draw((416,610))
+    tool('select')
+    draw((416,610))
+    p.get_by_role('button',name='沿車道排列').click()
+    check(5)
+    p.click('#undo')
+    check(2)
     assert not errors,errors
     browser.close()
     print('browser tests passed')

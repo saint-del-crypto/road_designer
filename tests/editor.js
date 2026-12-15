@@ -2,7 +2,7 @@ const fs=require('node:fs'),vm=require('node:vm'),assert=require('node:assert/st
 const elements=new Map();
 function element(){
  return {dataset:{},style:{},classList:{toggle(){}},clientWidth:1100,clientHeight:800,
- append(){},replaceChildren(){},insertAdjacentHTML(){},getAttribute(k){return this[k]},setAttribute(k,v){this[k]=v},
+ querySelector:element,append(){},replaceChildren(){},insertAdjacentHTML(){},getAttribute(k){return this[k]},setAttribute(k,v){this[k]=v},
  getContext(){return new Proxy({},{get:()=>()=>{}})},toDataURL(){return 'data:image/png;base64,AAAA'},
  getBoundingClientRect(){return {left:0,top:0}},setPointerCapture(){},click(){this.onclick()}};
 }
@@ -65,3 +65,12 @@ choose('junction');preset.three=true;tap(500,380);assert.equal(items().length,16
 validate(doc);
 `,context);
 console.log('Advanced geometry and intersection tests passed');
+vm.runInContext(`
+replace(fresh());doc.m=1;
+items().push({...defaults('road'),lanes:1,p:[[0,0],[40,0],[40,50]]});
+const seed={...defaults('arrow'),p:[[10,0]],angle:90};
+const batch=repeatedArrows(seed,20,6);
+assert.equal(batch.length,4);assert.deepEqual(batch[0].p[0],[30,0]);assert.deepEqual(batch[1].p[0],[40,10]);
+assert.equal(batch[1].angle,180);
+assert.equal(repeatedArrows({...seed,angle:-90},5,6).length,2);
+`,context);

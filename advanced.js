@@ -92,3 +92,63 @@ function extraFields(o,field,panel){
  }
  if(t==='stop'&&(o.width<.3||o.width>.4))note('停止線參考寬度為 0.30–0.40 m。');
 }
+
+// A reduced preview is for display only. Project coordinates and downloads use the original.
+let previewSource='',previewURL='',previewFailed=false;
+function displaySource(){
+ return previewURL&&zoom<.45?previewURL:doc.image;
+}
+function refreshPhoto(){
+ if(previewSource!==doc.image){
+  previewSource=doc.image;previewURL='';previewFailed=false;
+  if(doc.image&&Math.max(doc.w,doc.h)>4096)makePreview(doc.image);
+ }
+ const src=displaySource();
+ for(const id of ['photo','rawPhoto']){
+  const image=$(id);
+  if(image&&image.getAttribute('href')!==src)image.setAttribute('href',src);
+ }
+ $('quality').textContent=!src?'未匯入影像':doc.w+' × '+doc.h+' px · '+(previewFailed?'原圖模式':previewURL&&src===previewURL?'快速預覽':'原圖');
+}
+async function makePreview(src){
+ try{
+  const im=new Image();im.src=src;await im.decode();
+  if(previewSource!==src)return;
+  const canvas=document.createElement('canvas'),s=3072/Math.max(im.naturalWidth,im.naturalHeight);
+  canvas.width=Math.max(1,Math.round(im.naturalWidth*s));canvas.height=Math.max(1,Math.round(im.naturalHeight*s));
+  canvas.getContext('2d').drawImage(im,0,0,canvas.width,canvas.height);
+  const data=canvas.toDataURL('image/webp',.9);
+  if(data.length>10)previewURL=data;
+ }catch{if(previewSource===src)previewFailed=true}
+ refreshPhoto();
+}
+
+function repeatedArrows(o,step,count){
+ const lane=nearestLane(o);
+ if(!lane)return [];
+ const {path,j,target,angle,forward}=lane;
+ const points=[target,...(forward?path.slice(j):path.slice(0,j).reverse())];
+ let remaining=step,results=[];
+ for(let i=1;i<points.length&&results.length<count;i++){
+  const a=points[i-1],v=sub(points[i],a),l=len(v);
+  if(l<1e-7)continue;
+  while(remaining<=l+1e-8&&results.length<count){
+   results.push({...o,p:[add(a,mul(v,remaining/l))],angle:+(Math.atan2(v[1],v[0])*180/Math.PI+90).toFixed(2)});
+   remaining+=step;
+  }
+  remaining-=l;
+ }
+ return results;
+}
+function repeatPanel(o,panel){
+ const form=document.createElement('div');
+ form.innerHTML='<label>間距 (m)<input type="number" min=".1" max="5000" step="any" value="10"></label><label>新增數量<input type="number" min="1" max="100" value="3"></label><button>沿車道排列</button>';
+ form.querySelector('button').onclick=()=>{
+  const [spacing,count]=Array.from(form.querySelectorAll('input'),i=>i.valueAsNumber);
+  if(!(spacing>=.1&&spacing<=5000&&Number.isInteger(count)&&count>=1&&count<=100))return hint('請輸入有效間距與 1–100 個箭頭');
+  const batch=repeatedArrows(o,spacing*doc.m,count);
+  if(!batch.length)return hint('請檢查附近車道、箭頭方向與剩餘長度');
+  record();items().push(...batch);changed();hint('沿車道新增 '+batch.length+' 個箭頭，遇道路端點即停止');
+ };
+ panel.append(form);
+}

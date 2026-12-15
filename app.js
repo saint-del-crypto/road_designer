@@ -21,7 +21,7 @@ function fit(){
 }
 function camera(){
  $('view').setAttribute('transform','translate('+origin.join(' ')+') scale('+zoom+')');
- $('percent').textContent=+(zoom*100).toFixed(1)+'%';positionSplit();overlay();
+ $('percent').textContent=+(zoom*100).toFixed(1)+'%';refreshPhoto();positionSplit();overlay();
 }
 function scaleBy(f,p=[board.clientWidth/2,board.clientHeight/2]){
  const z=Math.min(120,Math.max(.001,zoom*f));
@@ -32,7 +32,7 @@ function draw(){
  const el=$(id);el.setAttribute('width',doc.w);el.setAttribute('height',doc.h);
  }
  const photo=$('photo');
- if(photo.getAttribute('href')!==doc.image)photo.setAttribute('href',doc.image);
+ refreshPhoto();
  photo.style.opacity=doc.hidden[6]?0:doc.alpha/100;photo.style.filter='brightness('+doc.light+'%)';
  $('drawing').innerHTML=renderPlan(items(),true);
  paintComparison();overlay();
@@ -67,7 +67,7 @@ function paintComparison(){
   '</g><line id="wipeLine" stroke="#62ffce"/>';
  if(!other){
   const photo=$('rawPhoto');
-  photo.setAttribute('width',doc.w);photo.setAttribute('height',doc.h);photo.setAttribute('href',doc.image);
+  photo.setAttribute('width',doc.w);photo.setAttribute('height',doc.h);photo.setAttribute('href',displaySource());
  }
  positionSplit();
 }
@@ -160,11 +160,12 @@ function properties(){
    action((extend?'延伸':'修剪')+(first?'起點':'終點'),()=>adjustEnd(o,first,extend));
   panel.insertAdjacentHTML('beforeend','<p>起點為第一個節點。以最近可見線段、輪廓或道路中心線為界。</p>');
  }
+ if(t==='arrow')repeatPanel(o,panel);
  if(t==='arrow')action('車道置中',()=>alignArrow(o));
  if(t==='arrow')action('反轉',()=>{record();o.angle=(o.angle+180)%360;changed()});
 }
-function alignArrow(o){
- let best=Infinity,target,angle;
+function nearestLane(o){
+ let best=Infinity,target,angle,result;
  for(const road of items()){
  if(road.type!=='road'||doc.hidden[4])continue;
  const p=geometryOf(road,doc.m);
@@ -175,10 +176,16 @@ function alignArrow(o){
  if(d>=best||d>road.width*doc.m||dist(a,b)<1e-6)continue;
  const v=sub(b,a);
  best=d;target=q;angle=Math.atan2(v[1],v[0])*180/Math.PI+90;
- if(Math.cos((angle-o.angle)*Math.PI/180)<0)angle-=180;
+ const forward=Math.cos((angle-o.angle)*Math.PI/180)>=0;
+ if(!forward)angle-=180;
+ result={path,j,target,angle,forward};
  }
  }
  }
+ return result;
+}
+function alignArrow(o){
+ const {target,angle}=nearestLane(o)||{};
  if(!target)return hint('請將箭頭移至道路工具生成的車道附近');
  record();o.p=[target];o.angle=+angle.toFixed(2);changed();hint('已對準最近車道，可按反轉改變方向');
 }
@@ -385,11 +392,12 @@ async function output(format){
  svg.append($('art').cloneNode(true));if(!doc.image||doc.hidden[6])svg.querySelector('image').remove();
  if(both){
   const group=$('comparison').cloneNode(true),x=doc.w*$('split').value/100;
-  for(const rect of group.querySelectorAll('rect'))for(const [k,v] of Object.entries({x:0,y:0,width:x,height:doc.h}))rect.setAttribute(k,v);
+  for(const rect of group.querySelectorAll('#wipeMask,#wipeBg'))for(const [k,v] of Object.entries({x:0,y:0,width:x,height:doc.h}))rect.setAttribute(k,v);
   const line=group.querySelector('line');
   for(const [k,v] of Object.entries({x1:x,x2:x,y1:0,y2:doc.h,'stroke-width':doc.w/600}))line.setAttribute(k,v);
   svg.append(group);
  }
+ for(const photo of svg.querySelectorAll('image'))photo.setAttribute('href',doc.image);
  if(format==='PDF'){document.body.append(svg);window.print();svg.remove();return}
  const source=new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml;charset=utf-8'});
  if(format==='SVG')return download(source,'svg');
