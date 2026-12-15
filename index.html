@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-Hant"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RoadCanvas TW · 道路設計工作室</title>
+<link rel="stylesheet" href="style.css">
+<header>
+<b><svg width="30" height="30" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#5ce0be"/><path d="M6 26L12 6H20L26 26Z" fill="#15242c"/><path d="M16 8V26" stroke="#5ce0be" stroke-width="2" stroke-dasharray="4 3"/></svg>RoadCanvas <small>TW</small></b>
+<input id="name" aria-label="專案名稱" maxlength="60" value="未命名道路"><span id="status"></span>
+<button id="undo" title="復原 Ctrl+Z">↶</button><button id="redo" title="重做 Ctrl+Y">↷</button>
+<button id="new">新建</button><button id="open">開啟</button><button id="save">儲存專案</button>
+<select id="export" aria-label="匯出"><option value="">匯出圖面</option><option>PNG</option><option>JPG</option><option>SVG</option><option>PDF</option><option>DXF</option></select>
+</header>
+<main>
+<nav id="tools"></nav>
+<section id="stage">
+<svg id="board" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg">
+<g id="view"><g id="art"><rect id="paper" fill="#35424b"/><image id="photo"/><g id="drawing"></g></g><g id="guide"></g></g></svg>
+<div id="top"><button id="import">＋ 匯入空拍圖</button><button id="scale">校正比例</button><button id="snap" class="active">吸附</button><button id="grid">網格</button></div>
+<div id="zoom"><button id="minus">−</button><span id="percent"></span><button id="plus">＋</button><button id="fit">適合視窗</button></div>
+<div id="hint"></div></section>
+<aside>
+<article><h3>設計方案</h3><div class="row"><select id="plan"></select><button id="clone">複製</button><button id="rename">更名</button></div></article>
+<article><h3 id="title">物件屬性</h3><div id="props"></div></article>
+<article><h3>圖層</h3><div id="layers"></div></article>
+<article><h3>空拍底圖</h3><label>不透明度<input id="alpha" type="range" min="0" max="100" value="100"></label><label>亮度<input id="light" type="range" min="30" max="170" value="100"></label></article>
+<article><button id="demo">載入示範路口</button> <button id="help">操作說明</button></article></aside>
+</main>
+<footer><span id="coords"></span><span id="ratio"></span><span id="count"></span><span>空白鍵 平移　·　滾輪 縮放　·　Esc 取消</span></footer>
+<input type="file" hidden id="file" accept="image/png,image/jpeg,image/webp,.roadtw">
+<dialog id="dialog"><h2>操作說明</h2><p>直接拖入空拍圖或 .roadtw 專案。先點「校正比例」，點選兩個已知距離的端點，輸入公尺。斜拍照片的尺寸僅供示意。</p><p>點擊逐段描繪，Enter 或快按兩下完成，Backspace 退一點。Shift 限制 45° 方向。吸附對象為可見節點與直線段中點。</p><p>V 選取並拖動物件或節點。快按兩下直線段插入節點，Alt 點節點移除。Delete 刪除物件，Ctrl+D 複製，Ctrl+S 儲存。按住中鍵平移。</p><p>示範圖與標線僅供概念設計。圖面匯出範圍為底圖邊界，DXF 僅含向量。草稿保留在本機，請另存專案備份。</p><button onclick="this.parentNode.close()">關閉</button></dialog>
+<script src="geometry.js"></script><script src="markings.js"></script><script src="app.js"></script>
+</html>
