@@ -13,3 +13,4 @@ jobs:
       - run: node tests/editor.js
       - run: python -m pip install playwright
       - run: CHROMIUM="$(command -v google-chrome)" python tests/browser.py
+      - run: URL="$(python build.py)" CHROMIUM="$(command -v google-chrome)" python tests/browser.py
