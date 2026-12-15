@@ -3,20 +3,61 @@ const $=id=>document.getElementById(id), click=(id,fn)=>$(id).onclick=fn;
 const board=$('board'),guide=$('guide'),single=['text','box','arrow'],two=['island','parking','taper','cross','stop','scale','measure'];
 const fresh=()=>({name:'未命名道路',w:1200,h:800,m:12,cal:false,image:'',alpha:100,light:100,hidden:[],locked:[],plans:[{name:'方案 A',items:[]}],index:0});
 let doc=fresh(),tool='select',sel=-1,draft=[],mouse,drag,pan=false,zoom=1,origin=[0,0],snap=true,grid=false,magnet;
+let undonePoints=[],persisted=0;
 let compare='';
 let preset=defaults('line'),past=[],future=[],timer,revision=0;
 const items=()=>doc.plans[doc.index].items,current=()=>items()[sel],clone=o=>JSON.parse(JSON.stringify(o));
 const hint=s=>$('hint').textContent=s;
 const snapshot=()=>({...clone({...doc,image:''}),image:doc.image});
 function record(){past.push(snapshot());if(past.length>55)past.shift();future=[]}
-function changed(){revision++;$('status').textContent='編輯中';clearTimeout(timer);timer=setTimeout(autosave,450);refresh()}
+function dirty(){
+ revision++;$('status').textContent='草稿儲存中';clearTimeout(timer);timer=setTimeout(autosave,350);
+}
+function changed(){dirty();refresh()}
+function drafting(){return layerOf[tool]!=null&&!single.includes(tool)}
+function projectData(){
+ if(!draft.length||!drafting())return doc;
+ return {...doc,unfinished:{...preset,p:draft}};
+}
+function resumeSketch(){
+ if(!doc.unfinished)return false;
+ const pending=doc.unfinished;delete doc.unfinished;
+ tool=pending.type;draft=pending.p;preset={...pending,p:[]};
+ hint('已恢復未完成的'+labels[tool]+'，可繼續描繪');return true;
+}
+function draftUI(){
+ const active=draft.length>0;
+ $('draftBar').hidden=!active;
+ $('nodes').textContent=(labels[tool]||'校正比例')+' · '+draft.length+' 點';
+ $('finish').disabled=draft.length<minimum(tool);
+ $('undo').disabled=!active&&!past.length;
+ $('redo').disabled=!undonePoints.length&&(active||!future.length);
+}
+function editPoint(redo){
+ if(redo?!undonePoints.length:!draft.length)return;
+ if(redo)draft.push(undonePoints.pop());else undonePoints.push(draft.pop());
+ mouse=null;magnet=null;overlay();draftUI();if(drafting())dirty();
+}
+function abandon(){
+ if(draft.length&&drafting()){
+  if(!confirm('目前的'+labels[tool]+'還有 '+draft.length+' 個節點未完成。要放棄這些節點嗎？'))return false;
+  dirty();
+ }
+ return true;
+}
+function cancelDraft(){
+ if(drafting()&&draft.length)dirty();
+ draft=[];undonePoints=[];mouse=null;magnet=null;draftUI();overlay();hint('已取消本次繪製');
+}
+click('finish',()=>finish());click('backPoint',()=>editPoint(false));click('cancelDraft',cancelDraft);
+
 function historyStep(from,to){
  if(!from.length)return;
  to.push(snapshot());doc=from.pop();reset();changed();
 }
-function reset(){compare='';sel=-1;draft=[];drag=null;magnet=null;mouse=null;tool='select';hint('選取物件編輯，或拖入空拍圖建立專案')}
+function reset(){undonePoints=[];compare='';sel=-1;draft=[];drag=null;magnet=null;mouse=null;tool='select';hint('選取物件編輯，或拖入空拍圖建立專案')}
 function fit(){
- zoom=Math.min((board.clientWidth-44)/doc.w,(board.clientHeight-144)/doc.h);
+ zoom=Math.max(.001,Math.min(120,Math.max(1,board.clientWidth-44)/doc.w,Math.max(1,board.clientHeight-144)/doc.h));
  origin=[(board.clientWidth-doc.w*zoom)/2,(board.clientHeight-doc.h*zoom)/2];camera();
 }
 function camera(){
@@ -74,6 +115,7 @@ function paintComparison(){
 $('split').oninput=positionSplit;
 $('compare').onchange=e=>{
  const value=e.target.value;
+ if(!abandon()){$('compare').value=compare;return}
  reset();compare=value;refresh();
  if(compare!=='')hint('比較中 · 拖動畫布平移，可匯出比較 PNG');
 };
@@ -96,7 +138,7 @@ function overlay(){
 }
 function refresh(){
  $('name').value=doc.name;$('alpha').value=doc.alpha;$('light').value=doc.light;
- $('undo').disabled=!past.length;$('redo').disabled=!future.length;
+ draftUI();
  $('plan').replaceChildren(...doc.plans.map((a,i)=>new Option(a.name,i,false,i===doc.index)));
  $('compare').replaceChildren(new Option('關閉比較',''),new Option('原始底圖','base'),...doc.plans.flatMap((a,i)=>i===doc.index?[]:[new Option(a.name,String(i))]));
  $('compare').value=compare;
@@ -127,7 +169,7 @@ function properties(){
  o[key]=key==='lanes'?Number(el.value):el.type==='checkbox'?el.checked:el.type==='number'?+el.value:el.value;
  if(key==='style'&&el.value==='雙黃線')o.width=.1;
  if(key==='style')o.color=el.value.includes('黃')?'#ffca42':el.value==='紅線'?'#ff5050':'#ffffff';
- if(current())changed();else properties();
+ if(current())changed();else {properties();overlay();if(draft.length)dirty()}
  };
  row.append(el);panel.append(row);
  };
@@ -192,6 +234,8 @@ function alignArrow(o){
 function duplicate(p){if(!current())return;record();const o=clone(current());o.p=Array.isArray(p)?p:o.p.map(q=>add(q,[16/zoom,16/zoom]));sel=items().push(o)-1;changed()}
 function remove(){if(current()){record();items().splice(sel,1);sel=-1;changed()}}
 function choose(t){
+ if(tool===t&&draft.length)return;
+ if(!abandon())return;
  reset();tool=t;preset=defaults(t);
  hint(({arc:'依序點起點、弧上點、終點',junction:'點選路口中心，右側設定可調整角度及臂長',select:'點選物件或拖動節點',scale:'點選已知距離的兩端',measure:'選取兩端測量距離',hand:'拖動平移畫布'})[t]||(single.includes(t)?'點一下放置，可連續放置':two.includes(t)?'點選起點與終點':'逐點描繪 · Enter 完成 · Backspace 退點'));
  refresh();
@@ -201,9 +245,13 @@ Object.keys(labels).forEach((t,i)=>{
  b.onclick=()=>choose(t);$('tools').append(b);
 });
 function finish(){
- if(draft.length<(minimum(tool)))return;
+ if(draft.length<minimum(tool)){
+  if(draft.length)hint('還需要 '+(minimum(tool)-draft.length)+' 個點');
+  return;
+ }
+ if(doc.hidden[layerOf[tool]]||doc.locked[layerOf[tool]])return hint('請先顯示並解鎖對應圖層');
  if(tool==='scale'||tool==='measure'){
- const d=dist(...draft);draft=[];magnet=null;
+ const d=dist(...draft);draft=[];undonePoints=[];magnet=null;draftUI();
  if(tool==='measure')hint('距離 '+(d/doc.m).toFixed(2)+' m'+(doc.cal?'':'（示意比例）'));
  else{
  const n=Number(prompt('兩點實際距離（公尺）'));if(n>0&&d/n>.0001&&d/n<100000){record();doc.m=d/n;doc.cal=true;changed();hint('比例已校正，物件尺寸按公尺重繪')}else hint('未變更比例');
@@ -214,7 +262,7 @@ function finish(){
  if(tool==='arc'&&!arc3(draft)){draft.pop();overlay();return hint('三點不能共線，請重新點選終點')}
  if(tool==='cross'&&preset.fixed&&dist(...draft)<.4*doc.m){draft.pop();overlay();return hint('線段不足 0.4 m，請重新選擇終點')}
  if(tool==='parking'&&dist(...draft)<preset.width*doc.m){draft.pop();overlay();return hint('長度不足一格，請重新選擇終點')}
- record();items().push({...preset,p:draft});draft=[];magnet=null;changed();hint('已加入'+labels[tool]+' · 可繼續繪製或按 V 選取');
+ record();items().push({...preset,p:draft});draft=[];undonePoints=[];magnet=null;changed();hint('已加入'+labels[tool]+' · 可繼續繪製或按 V 選取');
 }
 function local(e){const r=board.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]}
 function position(e){
@@ -247,8 +295,8 @@ board.onpointerdown=e=>{
  const l=layerOf[tool];if(doc.locked[l]||doc.hidden[l])return hint('請先顯示並解鎖「'+layers[l]+'」圖層');
  if(draft.length&&dist(p,draft.at(-1))<.5/zoom)return;
  if(closedTool(tool)&&draft.length>=3&&dist(p,draft[0])<8/zoom)return finish();
- draft.push(p);mouse=p;
- if(single.includes(tool)||tool==='arc'&&draft.length===3||two.includes(tool)&&draft.length===2)finish();else overlay();return;
+ draft.push(p);undonePoints=[];mouse=p;
+ if(single.includes(tool)||tool==='arc'&&draft.length===3||two.includes(tool)&&draft.length===2)finish();else {if(drafting())dirty();overlay()}draftUI();return;
  }
  const j=current()?.p.findIndex(q=>dist(p,q)<9/zoom)??-1;
  if(j>=0&&e.altKey){
@@ -316,17 +364,24 @@ function demo(){
 }
 function replace(a){
  if(!confirm('將取代目前畫布及本機草稿。請確認已另存需要的專案。'))return;
- doc=a;past=[];future=[];reset();fit();changed();
+ doc=a;past=[];future=[];reset();resumeSketch();fit();changed();
 }
 function validate(a){
  const num=(n,max=1e8)=>Number.isFinite(n)&&Math.abs(n)<=max;
  const fail=()=>{throw Error('專案結構或數值錯誤')};
  if(!a||a.m<.00001||a.m>100000||![a.m,a.w,a.h].every(n=>num(n)&&n>0)||!num(a.light)||!num(a.alpha)||typeof a.name!=='string'||typeof a.image!=='string'||a.image&&!/^data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(a.image)||!Array.isArray(a.plans)||!Number.isInteger(a.index)||!a.plans[a.index]||![a.hidden,a.locked].every(Array.isArray))fail();
- for(const plan of a.plans){
+ const plans=a.plans.slice();
+ if(a.unfinished!=null){
+  const o=a.unfinished;
+  if(!Object.hasOwn(layerOf,o.type)||single.includes(o.type)||!Array.isArray(o.p)||!o.p.length||
+    ((two.includes(o.type)||o.type==='arc')&&o.p.length>=minimum(o.type)))fail();
+  plans.push({name:'',items:[o]});
+ }
+ for(const plan of plans){
  if(typeof plan.name!=='string'||!Array.isArray(plan.items))fail();
  for(const o of plan.items){
- if(!Object.hasOwn(layerOf,o.type)||!Array.isArray(o.p)||o.p.length<(minimum(o.type))||!o.p.every(p=>Array.isArray(p)&&p.length===2&&p.every(n=>num(n))))fail();
- if((two.includes(o.type)||single.includes(o.type)||o.type==='arc')&&o.p.length!==minimum(o.type))fail();
+ if(!Object.hasOwn(layerOf,o.type)||!Array.isArray(o.p)||(o!==a.unfinished&&o.p.length<minimum(o.type))||!o.p.every(p=>Array.isArray(p)&&p.length===2&&p.every(n=>num(n))))fail();
+ if(o!==a.unfinished&&(two.includes(o.type)||single.includes(o.type)||o.type==='arc')&&o.p.length!==minimum(o.type))fail();
  for(const k of ['start','radius','fixed','tw','flip']){
   if(o[k]===undefined)o[k]=['start','radius'].includes(k)?0:false;
   if(['start','radius'].includes(k)?!num(o[k],1000)||o[k]<0:typeof o[k]!=='boolean')fail();
@@ -355,16 +410,17 @@ const db=new Promise(resolve=>{
 });
 async function autosave(){
  const store=await db,rev=revision;
+ if(drag?.moved){timer=setTimeout(autosave,350);return}
  const fail=()=>$('status').textContent='請手動儲存';
  try{
- const t=store.transaction('project','readwrite');t.objectStore('project').put(doc,'draft');
- t.oncomplete=()=>{if(revision===rev)$('status').textContent='已存於本機'};t.onabort=fail;
+ const t=store.transaction('project','readwrite');t.objectStore('project').put(projectData(),'draft');
+ t.oncomplete=()=>{if(revision===rev){persisted=rev;$('status').textContent='草稿已存於本機'}};t.onabort=fail;
  }catch{fail()}
 }
 function download(blob,ext){
  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=(doc.name||'道路設計')+'.'+ext;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);
 }
-function save(){download(new Blob([JSON.stringify(doc)],{type:'application/json'}),'roadtw')}
+function save(){download(new Blob([JSON.stringify(projectData())],{type:'application/json'}),'roadtw')}
 function exportDXF(){
  let body='0\nSECTION\n2\nENTITIES\n';
  const pair=(k,v)=>k+'\n'+v+'\n';
@@ -383,6 +439,7 @@ function exportDXF(){
  download(new Blob([body+'0\nENDSEC\n0\nEOF\n']),'dxf');
 }
 async function output(format){
+ if(draft.length&&drafting()&&!confirm('未完成的線段或輪廓不會出圖。仍要匯出已完成的物件嗎？'))return;
  if(format==='DXF')return exportDXF();
  const both=format==='比較 PNG';
  if(both&&compare==='')return hint('請先在右側選擇左側比較來源');
@@ -409,7 +466,7 @@ async function output(format){
  }finally{URL.revokeObjectURL(im.src)}
 }
 $('export').onchange=e=>{const f=e.target.value;e.target.value='';if(f)output(f).catch(err=>alert('匯出失敗 '+err.message))};
-click('undo',()=>historyStep(past,future));click('redo',()=>historyStep(future,past));
+click('undo',()=>draft.length?editPoint(false):historyStep(past,future));click('redo',()=>undonePoints.length?editPoint(true):historyStep(future,past));
 click('new',()=>replace(fresh()));click('demo',()=>replace(demo()));
 click('open',()=>$('file').click());click('import',()=>$('file').click());click('save',save);
 $('file').onchange=e=>{loadFile(e.target.files[0]);e.target.value=''};
@@ -421,11 +478,14 @@ click('snap',()=>{$('snap').classList.toggle('active',snap=!snap);magnet=null;ov
 $('layers').onclick=e=>{
  const d=e.target.dataset,k=d.show!=null?'hidden':'locked',l=d.show??d.lock;
  if(l==null)return;
- record();doc[k][l]=!doc[k][l];reset();changed();
+ if(+l===layerOf[tool]&&draft.length&&!doc[k][l])return hint('請先完成或取消正在描繪的物件');
+ record();doc[k][l]=!doc[k][l];
+ if(current()&&layerOf[current().type]===+l)sel=-1;
+ changed();
 };
 for(const k of ['name','alpha','light'])$(k).onchange=e=>{record();doc[k]=k==='name'?e.target.value:+e.target.value;changed()};
-$('plan').onchange=e=>{doc.index=+e.target.value;reset();changed()};
-click('clone',()=>{record();doc.index=doc.plans.push({name:'方案 '+(doc.plans.length+1),items:clone(items())})-1;reset();changed()});
+$('plan').onchange=e=>{if(!abandon()){$('plan').value=doc.index;return}doc.index=+e.target.value;reset();changed()};
+click('clone',()=>{if(!abandon())return;record();doc.index=doc.plans.push({name:'方案 '+(doc.plans.length+1),items:clone(items())})-1;reset();changed()});
 click('rename',()=>{const s=prompt('方案名稱',doc.plans[doc.index].name);if(s){record();doc.plans[doc.index].name=s;changed()}});
 window.onkeydown=e=>{
  if($('dialog').open)return;
@@ -437,19 +497,23 @@ window.onkeydown=e=>{
  if(k==='z'&&!e.shiftKey)$('undo').click();else if(k==='y'||k==='z')$('redo').click();else if(k==='d')duplicate();return;
  }
  if(k===' '){e.preventDefault();pan=true}
- if(k==='escape')choose('select');
+ if(k==='escape'){if(draft.length)cancelDraft();else choose('select')}
  if(k==='enter'){e.preventDefault();finish()}
- if(k==='backspace'){e.preventDefault();draft.pop();overlay()}
+ if(k==='backspace'){e.preventDefault();editPoint(false)}
  if(k==='delete')remove();
  const t=({v:'select',a:'select',l:'line',p:'curve',r:'road',m:'measure',t:'text'})[k];if(t)choose(t);
 };
 window.onkeyup=e=>{if(e.key===' ')pan=false};window.onblur=()=>pan=false;
-window.onresize=fit;
+window.onbeforeunload=e=>{
+ if(revision!==persisted||drag?.moved){e.preventDefault();e.returnValue=true}
+};
+document.onvisibilitychange=()=>{if(document.hidden&&revision!==persisted){clearTimeout(timer);autosave()}};
+window.onresize=camera;
 doc=demo();reset();fit();refresh();hint('示範路口 · 點選箭頭試編輯，或匯入自己的空拍圖');
 db.then(store=>{
  if(!store)return;
  const req=store.transaction('project').objectStore('project').get('draft');
  req.onsuccess=()=>{if(req.result&&!revision&&!draft.length&&!drag){
- try{doc=validate(req.result);reset();fit();refresh();hint('已恢復本機草稿')}catch{hint('草稿格式不符，請開啟專案備份')}
+ try{doc=validate(req.result);reset();if(!resumeSketch())hint('已恢復本機草稿');fit();refresh()}catch{hint('草稿格式不符，請開啟專案備份')}
  }};
 });

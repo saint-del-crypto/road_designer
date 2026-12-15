@@ -17,7 +17,8 @@
 <div id="top"><button id="import">＋ 匯入空拍圖</button><button id="scale">校正比例</button><button id="snap" class="active">吸附</button><button id="grid">網格</button></div>
 <div id="swipe" hidden><span id="leftName"></span><input id="split" type="range" min="0" max="100" value="50" aria-label="方案分界"><span id="rightName"></span><button id="closeCompare">結束比較</button></div>
 <div id="zoom"><button id="minus">−</button><span id="percent"></span><button id="plus">＋</button><button id="fit">適合視窗</button></div>
-<div id="hint"></div></section>
+<div id="draftBar" hidden><span id="nodes"></span><button id="backPoint">退一點</button><button id="cancelDraft">取消</button><button id="finish">完成 ↵</button></div>
+<div id="hint" role="status"></div></section>
 <aside>
 <article><h3>設計方案</h3><div class="row"><select id="plan"></select><button id="clone">複製</button><button id="rename">更名</button></div>
 <label>左側比較<select id="compare"><option value="">關閉比較</option></select></label></article>

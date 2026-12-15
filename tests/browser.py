@@ -146,6 +146,36 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory() as temp:
     check(5)
     p.click('#undo')
     check(2)
+    p.click('#new')
+    tool('line')
+    draw((350,330),(600,330))
+    p.click('#finish')
+    draw((350,420),(570,490))
+    p.keyboard.press('Control+z')
+    check(1)
+    assert p.evaluate('draft.length')==1
+    p.keyboard.press('Control+y')
+    p.click('[data-show="6"]')
+    assert p.evaluate('draft.length')==2
+    with p.expect_download() as down:
+        p.click('#save')
+    unfinished=Path(temp)/'unfinished.roadtw'
+    down.value.save_as(unfinished)
+    assert len(json.loads(unfinished.read_text())['unfinished']['p'])==2
+    p.wait_for_function('persisted===revision')
+    p.reload()
+    p.wait_for_function('draft.length===2')
+    p.click('#finish')
+    check(2)
+    p.locator('#file').set_input_files(unfinished)
+    p.wait_for_function('draft.length===2')
+    p.click('#cancelDraft')
+    check(1)
+    p.click('#plus')
+    z=p.evaluate('zoom')
+    p.set_viewport_size({'width':1280,'height':720})
+    p.wait_for_timeout(150)
+    assert p.evaluate('zoom')==z
     assert not errors,errors
     browser.close()
     print('browser tests passed')

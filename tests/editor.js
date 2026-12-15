@@ -74,3 +74,19 @@ assert.equal(batch.length,4);assert.deepEqual(batch[0].p[0],[30,0]);assert.deepE
 assert.equal(batch[1].angle,180);
 assert.equal(repeatedArrows({...seed,angle:-90},5,6).length,2);
 `,context);
+vm.runInContext(`
+replace(fresh());choose('line');tap(200,200);tap(400,300);finish();
+tap(200,500);tap(400,600);
+$('undo').click();
+assert.equal(items().length,1);assert.equal(draft.length,1);
+$('redo').click();assert.equal(draft.length,2);
+$('layers').onclick({target:{dataset:{show:'6'}}});
+assert.equal(tool,'line');assert.equal(draft.length,2);
+const backup=validate(JSON.parse(JSON.stringify(projectData())));
+replace(backup);
+assert.equal(draft.length,2);assert.equal(tool,'line');
+$('finish').click();assert.equal(items().length,2);
+assert.equal(projectData().unfinished,undefined);
+board.clientHeight=120;fit();assert.ok(zoom>0);
+`,context);
+console.log('Sketch recovery and resize tests passed');

@@ -31,3 +31,7 @@ nav button svg{width:23px;height:23px}
 #swipe span{max-width:23%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#7deace}
 #split{flex:1}
 @media(max-width:1100px){main{grid-template-columns:110px 1fr 240px}#name{width:116px}header{padding:0 8px;gap:4px}footer{gap:8px}}
+#draftBar:not([hidden]){display:flex;align-items:center;gap:6px;position:absolute;left:15px;top:72px;padding:5px 7px;border-radius:8px;background:#1b232df5;border:1px solid #445968}
+#nodes{padding:0 6px;color:#b9e6da}
+#finish{background:#60e0c0;color:#102620;font-weight:600}
+#finish:disabled{background:#465364;color:#b3c2d2;opacity:.8;cursor:default}
