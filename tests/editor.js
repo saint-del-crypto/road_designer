@@ -9,7 +9,7 @@ function element(){
 const document={getElementById(id){if(!elements.has(id))elements.set(id,element());return elements.get(id)},
  createElement:element,querySelectorAll(){return []}};
 const context=vm.createContext({document,window:{},Option:function(){},assert,confirm:()=>true,prompt:()=>10,setTimeout(){},clearTimeout(){}});
-for(const f of ['geometry.js','markings.js','app.js'])vm.runInContext(fs.readFileSync(__dirname+'/../'+f,'utf8'),context,{filename:f});
+for(const f of ['geometry.js','markings.js','advanced.js','app.js'])vm.runInContext(fs.readFileSync(__dirname+'/../'+f,'utf8'),context,{filename:f});
 vm.runInContext(`
 assert.equal(items().length,22);
 const example=items().find(o=>o.type==="arrow");example.p[0][0]+=8;alignArrow(example);assert.equal(example.p[0][0],632.5);
@@ -29,12 +29,12 @@ $('undo').click();assert.equal(items().length,1);$('redo').click();assert.equal(
 for(const type of Object.keys(layerOf)){
  choose(type);tap(120,300);
  if(!single.includes(type))tap(340,400);
- if(type==='area')tap(400,420);
+ if(closedTool(type)||type==='arc')tap(400,420);
  finish();
 }
-assert.equal(items().length,11);
+assert.equal(items().length,16);
 $('clone').click();choose('text');preset.text='<script>';tap(310,200);
-assert.equal(doc.plans[0].items.length,11);
+assert.equal(doc.plans[0].items.length,16);
 assert.ok($('drawing').innerHTML.includes('&lt;script&gt;'));
 assert.ok(!$('drawing').innerHTML.includes('NaN'));
 const saved=JSON.stringify(doc);assert.equal(JSON.stringify(validate(JSON.parse(saved))),saved);
@@ -42,3 +42,26 @@ assert.throws(()=>validate({...doc,image:'https://example.org'}));
 for(const dir of directions)assert.match(renderObject({...defaults('arrow'),p:[[2,3]],dir},10),/<path/);
 `,context);
 console.log('Geometry and editor state tests passed');
+vm.runInContext(`
+const arc=arc3([[1,0],[0,1],[-1,0]]);
+assert.equal(arc.radius,1);assert.equal(arc.angle,Math.PI);
+assert.equal(arc3([[0,0],[1,1],[2,2]]),null);
+assert.ok(arc3([[1,0],[-1,0],[0,1]]).angle < -Math.PI);
+const corner=fillet([[0,0],[10,0],[10,10]],2);
+assert.ok(dist(corner[1],[8,0])<1e-8);
+assert.ok(dist(corner.at(-2),[10,2])<1e-8);
+assert.equal(fillet([[0,0],[10,0],[10,10]],11),null);
+const lines=[[[6,-2],[6,2]],[[14,-2],[14,2]]];
+assert.deepEqual(endHit([0,0],[10,0],lines,false),[6,0]);
+assert.deepEqual(endHit([0,0],[10,0],lines,true),[14,0]);
+assert.equal(hatch([[0,0],[10,0],[10,5],[0,5]],1,0).length,5);
+const stripes=renderObject({...defaults('cross'),p:[[0,0],[40,0]],spacing:.4},10);
+assert.equal(stripes.match(/<polygon/g).length,5);
+const old=fresh();old.plans[0].items.push({...defaults('cross'),p:[[0,0],[40,0]]});
+delete old.plans[0].items[0].fixed;assert.equal(validate(old).plans[0].items[0].fixed,false);
+replace(fresh());choose('junction');tap(500,380);assert.equal(items().length,21);
+$('undo').click();assert.equal(items().length,0);
+choose('junction');preset.three=true;tap(500,380);assert.equal(items().length,16);
+validate(doc);
+`,context);
+console.log('Advanced geometry and intersection tests passed');

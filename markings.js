@@ -6,9 +6,9 @@ const layers=['文字','方向箭頭','特殊標線','車道標線','道路','�
 const layerOf={text:0,arrow:1,box:2,cross:2,stop:2,line:3,curve:3,road:4,area:5};
 const escapeXML=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 function defaults(type){
- return {type,p:[],color:({road:'#424c57',area:'#65737d',box:'#ffffff'})[type]||'#ffffff',
- width:({road:3.25,cross:3,arrow:4,stop:.4,text:1.8,box:3})[type]||.15,
- angle:0,style:'實線',dir:'直行',text:'慢',lanes:4,dash:3,gap:4,spacing:.8,depth:2,divide:true,bend:false};
+ return {type,p:[],radius:0,start:0,flip:false,three:false,fixed:true,tw:true,color:({junction:'#424c57',taper:'#424c57',island:'#98b49a',road:'#424c57',area:'#65737d',box:'#ffffff'})[type]||'#ffffff',
+ width:({taper:3.25,junction:3.25,hatch:.2,parking:2.5,island:1.8,road:3.25,cross:3,arrow:4,stop:.4,text:1.8,box:3})[type]||.15,
+ angle:type==='hatch'?45:0,style:'實線',dir:'直行',text:'慢',lanes:4,dash:3,gap:4,spacing:type==='hatch'?.3:.5,depth:type==='junction'?20:type==='parking'?5:2,divide:true,bend:false};
 }
 function marking(o,m){
  const {p,type,color,angle}=o,w=o.width*m,[x,y]=p[0];
@@ -30,19 +30,20 @@ function marking(o,m){
 }
 function renderObject(o,m){
  const {type,color,style}=o,w=o.width*m;
- const p=type==='curve'||(type==='road'&&o.bend)?smooth(o.p):o.p;
+ const p=geometryOf(o,m);
  const stroke=(q,c,width,dash='')=>'<polyline fill="none" points="'+q.join(' ')+'" stroke="'+c+'" stroke-width="'+width+'" stroke-linejoin="round" '+(dash?'stroke-dasharray="'+dash+'"':'')+'/>';
+ if(['island','taper','parking','hatch'].includes(type)||type==='cross'&&o.fixed)return special(o,m,stroke);
  if(type==='area')return '<polygon points="'+p.join(' ')+'" fill="'+color+'"/>';
  if(type==='road'){
  let s=stroke(p,color,w*o.lanes);
  for(let i=0;i<=o.lanes;i++){
  const d=(i-o.lanes/2)*w,edge=!i||i===o.lanes;
- if(!d&&o.divide)for(const side of [-1,1])s+=stroke(offset(p,side*.14*m),'#ffc94f',.12*m);
+ if(!d&&o.divide)for(const side of [-1,1])s+=stroke(offset(p,side*(o.tw?.10:.14)*m),'#ffc94f',(o.tw?.10:.12)*m);
  else s+=stroke(offset(p,d),'#fafafa',.13*m,edge?'':m*o.dash+' '+m*o.gap);
  }
  return s;
  }
- if(['line','curve','stop'].includes(type)){
+ if(['line','curve','arc','stop'].includes(type)){
  if(style.includes('雙'))return [-1,1].map(i=>stroke(offset(p,i*w),color,w)).join('');
  return stroke(p,color,w,style.includes('虛')?m*o.dash+' '+m*o.gap:'');
  }

@@ -1,6 +1,6 @@
 'use strict';
 const $=id=>document.getElementById(id), click=(id,fn)=>$(id).onclick=fn;
-const board=$('board'),guide=$('guide'),single=['text','box','arrow'],two=['cross','stop','scale','measure'];
+const board=$('board'),guide=$('guide'),single=['text','box','arrow'],two=['island','parking','taper','cross','stop','scale','measure'];
 const fresh=()=>({name:'未命名道路',w:1200,h:800,m:12,cal:false,image:'',alpha:100,light:100,hidden:[],locked:[],plans:[{name:'方案 A',items:[]}],index:0});
 let doc=fresh(),tool='select',sel=-1,draft=[],mouse,drag,pan=false,zoom=1,origin=[0,0],snap=true,grid=false,magnet;
 let preset=defaults('line'),past=[],future=[],timer,revision=0;
@@ -47,9 +47,11 @@ function overlay(){
  html='<defs><pattern id="mesh" width="'+s+'" height="'+s+'" patternUnits="userSpaceOnUse"><path d="M0 '+s+'V0H'+s+'" fill="none" stroke="#a8dbe280" stroke-width="'+z+'"/></pattern></defs><rect width="'+doc.w+'" height="'+doc.h+'" fill="url(#mesh)"/>';
  }
  const q=draft.length&&mouse?[...draft,mouse]:points;
+ if(tool==='junction'&&mouse)html+='<g opacity=".72">'+junctionParts(mouse,doc.m,preset).map(o=>renderObject(o,doc.m)).join('')+'</g>';
  if(draft.length&&q.length>1&&layerOf[tool]!=null)html+='<g opacity=".75">'+renderObject({...preset,p:q},doc.m)+'</g>';
  if(q.length>1)html+='<polyline fill="none" points="'+q.join(' ')+'" stroke="#55f4cf" stroke-width="'+1.8*z+'" stroke-dasharray="'+5*z+' '+3*z+'"/>';
  for(const [x,y] of points)html+='<circle cx="'+x+'" cy="'+y+'" r="'+5*z+'" fill="#173630" stroke="#65ffe1" stroke-width="'+2*z+'"/>';
+ if(t&&t.type==='line')html+='<text x="'+points[0][0]+'" y="'+(points[0][1]-10*z)+'" fill="#61f5d5" stroke="#152434" stroke-width="'+3*z+'" paint-order="stroke" font-size="'+13*z+'">起</text>';
  if(magnet)html+='<circle cx="'+magnet[0]+'" cy="'+magnet[1]+'" r="'+9*z+'" fill="none" stroke="#ffbf44" stroke-width="'+2*z+'"/>';
  guide.innerHTML=html;
 }
@@ -66,7 +68,7 @@ function refresh(){
  properties();draw();
 }
 function properties(){
- const o=current()||(layerOf[tool]!=null?preset:null),panel=$('props');
+ const o=current()||(layerOf[tool]!=null||tool==='junction'?preset:null),panel=$('props');
  panel.replaceChildren();$('title').textContent=o?labels[o.type]+(current()?' · 物件屬性':' · 繪製設定'):'繪圖工作區';
  if(!o){panel.innerHTML='<p>選擇左側工具開始描繪，或點選畫布上的物件調整尺寸。</p>';return}
  const field=(key,label,options,min=.01,max=1000)=>{
@@ -81,7 +83,8 @@ function properties(){
  el.onchange=()=>{
  if(!el.checkValidity()||!el.value){properties();return}
  if(current())record();
- o[key]=el.type==='checkbox'?el.checked:el.type==='number'?+el.value:el.value;
+ o[key]=key==='lanes'?Number(el.value):el.type==='checkbox'?el.checked:el.type==='number'?+el.value:el.value;
+ if(key==='style'&&el.value==='雙黃線')o.width=.1;
  if(key==='style')o.color=el.value.includes('黃')?'#ffca42':el.value==='紅線'?'#ff5050':'#ffffff';
  if(current())changed();else properties();
  };
@@ -90,11 +93,12 @@ function properties(){
  const t=o.type;
  if(t==='arrow')field('dir','方向',directions);
  if(t==='text')field('text','路面文字');
- if(['line','curve'].includes(t))field('style','線型',styles);
+ if(['line','curve','arc'].includes(t))field('style','線型',styles);
+ if(t==='junction')field('lanes','雙向車道',[2,4,6,8]);
  if(t==='road'){field('lanes','車道數',null,1,16);field('divide','中央雙黃線');field('bend','平滑彎道')}
- const widthLabel={road:'車道寬',text:'字高',arrow:'箭頭長',cross:'帶寬',box:'區域寬'};
+ const widthLabel={junction:'車道寬',parking:'車格寬',island:'島寬',hatch:'斜紋寬',taper:'終點寬',road:'車道寬',text:'字高',arrow:'箭頭長',cross:'帶寬',box:'區域寬'};
  if(t!=='area')field('width',(widthLabel[t]||'線寬')+' (m)');
- if(t==='cross')field('spacing','條紋間距 (m)');
+ extraFields(o,field,panel);
  if(t==='box')field('depth','深度 (m)');
  if(single.includes(t))field('angle','旋轉 (°)',null,-360,360);
  if(o.style.includes('虛')||t==='road'){field('dash','實段 (m)');field('gap','間隔 (m)')}
@@ -102,14 +106,19 @@ function properties(){
  if(t==='road')panel.insertAdjacentHTML('beforeend','<p>總車道寬 '+(o.width*o.lanes).toFixed(2)+' m</p>');
  if(!current())return;
  if(o.p.length>1){
- const q=t==='curve'||o.bend?smooth(o.p):o.p;
- panel.insertAdjacentHTML('beforeend','<p>長度 '+(lengthOf(t==='area'?[...q,q[0]]:q)/doc.m).toFixed(2)+' m</p>');
+ const q=geometryOf(o,doc.m);
+ panel.insertAdjacentHTML('beforeend','<p>長度 '+(lengthOf(closedTool(t)?[...q,q[0]]:q)/doc.m).toFixed(2)+' m</p>');
  }
  const action=(s,f)=>{const b=document.createElement('button');b.textContent=s;b.onclick=f;panel.append(b,' ')};
  action('複製',duplicate);action('刪除',remove);
  if(['road','line','curve'].includes(t))action('平行偏移',()=>{
  const d=Number(prompt('偏移公尺（負數換側）','3.25'));if(d&&Math.abs(d)<10000)duplicate(offset(o.p,d*doc.m));
  });
+ if(t==='line'&&!o.radius){
+  for(const first of [true,false])for(const extend of [false,true])
+   action((extend?'延伸':'修剪')+(first?'起點':'終點'),()=>adjustEnd(o,first,extend));
+  panel.insertAdjacentHTML('beforeend','<p>起點為第一個節點。以最近可見線段、輪廓或道路中心線為界。</p>');
+ }
  if(t==='arrow')action('車道置中',()=>alignArrow(o));
  if(t==='arrow')action('反轉',()=>{record();o.angle=(o.angle+180)%360;changed()});
 }
@@ -117,7 +126,7 @@ function alignArrow(o){
  let best=Infinity,target,angle;
  for(const road of items()){
  if(road.type!=='road'||doc.hidden[4])continue;
- const p=road.bend?smooth(road.p):road.p;
+ const p=geometryOf(road,doc.m);
  for(let lane=0;lane<road.lanes;lane++){
  const path=offset(p,(lane+.5-road.lanes/2)*road.width*doc.m);
  for(let j=1;j<path.length;j++){
@@ -136,7 +145,7 @@ function duplicate(p){if(!current())return;record();const o=clone(current());o.p
 function remove(){if(current()){record();items().splice(sel,1);sel=-1;changed()}}
 function choose(t){
  reset();tool=t;preset=defaults(t);
- hint(({select:'點選物件或拖動節點',scale:'點選已知距離的兩端',measure:'選取兩端測量距離',hand:'拖動平移畫布'})[t]||(single.includes(t)?'點一下放置，可連續放置':two.includes(t)?'點選起點與終點':'逐點描繪 · Enter 完成 · Backspace 退點'));
+ hint(({arc:'依序點起點、弧上點、終點',junction:'點選路口中心，右側設定可調整角度及臂長',select:'點選物件或拖動節點',scale:'點選已知距離的兩端',measure:'選取兩端測量距離',hand:'拖動平移畫布'})[t]||(single.includes(t)?'點一下放置，可連續放置':two.includes(t)?'點選起點與終點':'逐點描繪 · Enter 完成 · Backspace 退點'));
  refresh();
 }
 Object.keys(labels).forEach((t,i)=>{
@@ -144,7 +153,7 @@ Object.keys(labels).forEach((t,i)=>{
  b.onclick=()=>choose(t);$('tools').append(b);
 });
 function finish(){
- if(draft.length<(tool==='area'?3:single.includes(tool)?1:2))return;
+ if(draft.length<(minimum(tool)))return;
  if(tool==='scale'||tool==='measure'){
  const d=dist(...draft);draft=[];magnet=null;
  if(tool==='measure')hint('距離 '+(d/doc.m).toFixed(2)+' m'+(doc.cal?'':'（示意比例）'));
@@ -154,6 +163,9 @@ function finish(){
  overlay();return;
  }
  if(layerOf[tool]==null)return;
+ if(tool==='arc'&&!arc3(draft)){draft.pop();overlay();return hint('三點不能共線，請重新點選終點')}
+ if(tool==='cross'&&preset.fixed&&dist(...draft)<.4*doc.m){draft.pop();overlay();return hint('線段不足 0.4 m，請重新選擇終點')}
+ if(tool==='parking'&&dist(...draft)<preset.width*doc.m){draft.pop();overlay();return hint('長度不足一格，請重新選擇終點')}
  record();items().push({...preset,p:draft});draft=[];magnet=null;changed();hint('已加入'+labels[tool]+' · 可繼續繪製或按 V 選取');
 }
 function local(e){const r=board.getBoundingClientRect();return [e.clientX-r.left,e.clientY-r.top]}
@@ -168,7 +180,7 @@ function position(e){
  const test=q=>{const d=dist(q,p);if(d<best){best=d;magnet=q}};
  if(grid)test(p.map(v=>Math.round(v/doc.m)*doc.m));
  items().forEach((o,i)=>{if(i===sel||doc.hidden[layerOf[o.type]])return;
- o.p.forEach((q,j)=>{test(q);if(j&&o.type!=='curve'&&!o.bend)test(mid(q,o.p[j-1]))})});
+ o.p.forEach((q,j)=>{test(q);if(j&&o.type!=='curve'&&o.type!=='arc'&&!o.bend)test(mid(q,o.p[j-1]))})});
  draft.forEach(test);return magnet||p;
 }
 board.onwheel=e=>{e.preventDefault();scaleBy(Math.exp(-Math.sign(e.deltaY)*.16),local(e))};
@@ -179,15 +191,20 @@ board.onpointerdown=e=>{
  if(e.button===1||pan||tool==='hand'){drag={kind:'pan',start:local(e),origin};return}
  const p=position(e);
  if(tool!=='select'){
+ if(tool==='junction'){
+  const parts=junctionParts(p,doc.m,preset);
+  if(parts.some(o=>doc.hidden[layerOf[o.type]]||doc.locked[layerOf[o.type]]))return hint('請先顯示並解鎖鋪面、道路、特殊標線與方向箭頭');
+  record();items().push(...parts);choose('select');changed();hint('已建立路口，可逐項選取或 Ctrl+Z 整組復原');return;
+ }
  const l=layerOf[tool];if(doc.locked[l]||doc.hidden[l])return hint('請先顯示並解鎖「'+layers[l]+'」圖層');
  if(draft.length&&dist(p,draft.at(-1))<.5/zoom)return;
- if(tool==='area'&&draft.length>=3&&dist(p,draft[0])<8/zoom)return finish();
+ if(closedTool(tool)&&draft.length>=3&&dist(p,draft[0])<8/zoom)return finish();
  draft.push(p);mouse=p;
- if(single.includes(tool)||two.includes(tool)&&draft.length===2)finish();else overlay();return;
+ if(single.includes(tool)||tool==='arc'&&draft.length===3||two.includes(tool)&&draft.length===2)finish();else overlay();return;
  }
  const j=current()?.p.findIndex(q=>dist(p,q)<9/zoom)??-1;
  if(j>=0&&e.altKey){
- const o=current();if(o.p.length>(o.type==='area'?3:2)){record();o.p.splice(j,1);changed()}return;
+ const o=current();if(o.p.length>(minimum(o.type))){record();o.p.splice(j,1);changed()}return;
  }
  if(j<0)sel=Number(e.target.closest('[data-id]')?.dataset.id??-1);
  if(current())drag={kind:j<0?'move':'node',j,start:p,original:current().p};
@@ -206,7 +223,7 @@ board.onpointermove=e=>{
 board.onpointerup=board.onpointercancel=()=>{const moved=drag?.moved;drag=null;magnet=null;if(moved)changed();else overlay()};
 board.ondblclick=e=>{
  if(tool!=='select'){if(!two.includes(tool))finish();return}
- const o=current();if(!o||!['line','area','road','curve'].includes(o.type))return;
+ const o=current();if(!o||!['line','area','hatch','road','curve'].includes(o.type))return;
  const p=position(e);let best=12/zoom,at,q;
  o.p.slice(1).forEach((b,i)=>{const a=o.p[i],v=project(p,a,b),d=dist(v,p);if(d<best&&Math.min(dist(a,v),dist(b,v))>4/zoom){best=d;at=i+1;q=v}});
  if(q){record();o.p.splice(at,0,q);changed()}
@@ -257,7 +274,12 @@ function validate(a){
  for(const plan of a.plans){
  if(typeof plan.name!=='string'||!Array.isArray(plan.items))fail();
  for(const o of plan.items){
- if(!Object.hasOwn(layerOf,o.type)||!Array.isArray(o.p)||o.p.length<(single.includes(o.type)?1:o.type==='area'?3:2)||!o.p.every(p=>Array.isArray(p)&&p.length===2&&p.every(n=>num(n))))fail();
+ if(!Object.hasOwn(layerOf,o.type)||!Array.isArray(o.p)||o.p.length<(minimum(o.type))||!o.p.every(p=>Array.isArray(p)&&p.length===2&&p.every(n=>num(n))))fail();
+ if((two.includes(o.type)||single.includes(o.type)||o.type==='arc')&&o.p.length!==minimum(o.type))fail();
+ for(const k of ['start','radius','fixed','tw','flip']){
+  if(o[k]===undefined)o[k]=['start','radius'].includes(k)?0:false;
+  if(['start','radius'].includes(k)?!num(o[k],1000)||o[k]<0:typeof o[k]!=='boolean')fail();
+ }
  if(typeof o.color!=='string'||!/^#[\da-f]{6}$/i.test(o.color)||typeof o.text!=='string'||!styles.includes(o.style)||!directions.includes(o.dir)||!num(o.angle)||![o.width,o.depth,o.gap,o.dash,o.spacing,o.lanes].every(n=>num(n,1000)&&n>0)||o.lanes>16||!Number.isInteger(o.lanes))fail();
  }}
  return a;
