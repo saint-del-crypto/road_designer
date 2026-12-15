@@ -176,6 +176,44 @@ with sync_playwright() as pw, tempfile.TemporaryDirectory() as temp:
     p.set_viewport_size({'width':1280,'height':720})
     p.wait_for_timeout(150)
     assert p.evaluate('zoom')==z
+    p.click('#fit')
+    tool('select')
+    def point():
+        return p.evaluate("""() => {
+           const a=items()[0].p, r=board.getBoundingClientRect()
+           return [r.x+origin[0]+(a[0][0]+a[1][0])*zoom/2,r.y+origin[1]+a[0][1]*zoom]
+        }""")
+    x,y=point()
+    draw((x,y+4))
+    assert p.evaluate('sel')==0
+    initial=p.evaluate('items()[0].p')
+    p.mouse.move(x,y)
+    p.mouse.down()
+    p.mouse.move(x+60,y+60,steps=4)
+    assert p.evaluate('items()[0].p')!=initial
+    p.keyboard.press('Escape')
+    p.mouse.up()
+    assert p.evaluate('items()[0].p')==initial
+    p.mouse.move(x,y)
+    p.mouse.down()
+    p.mouse.move(x+60,y+60,steps=3)
+    p.mouse.up()
+    assert p.evaluate('items()[0].p')!=initial
+    p.keyboard.press('Control+z')
+    assert p.evaluate('items()[0].p')==initial
+    p.click('[data-lock="3"]')
+    draw((x,y))
+    assert p.evaluate('sel')==-1
+    p.click('[data-lock="3"]')
+    p.locator('#file').set_input_files({'name':'broken.roadtw','mimeType':'application/json',
+        'buffer':json.dumps(dict(data,image='data:image/png;base64,AAAA')).encode()})
+    p.wait_for_timeout(300)
+    check(1)
+    assert p.evaluate('items()[0].p')==initial
+    for size in [(1024,640),(1366,768),(1920,1080)]:
+        p.set_viewport_size({'width':size[0],'height':size[1]})
+        assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
+        assert p.evaluate('document.querySelector("#board").clientHeight>0')
     assert not errors,errors
     browser.close()
     print('browser tests passed')

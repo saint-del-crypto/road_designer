@@ -35,3 +35,6 @@ nav button svg{width:23px;height:23px}
 #nodes{padding:0 6px;color:#b9e6da}
 #finish{background:#60e0c0;color:#102620;font-weight:600}
 #finish:disabled{background:#465364;color:#b3c2d2;opacity:.8;cursor:default}
+#drawing [pointer-events="none"] *{pointer-events:none}
+#status{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+@media(max-height:760px){nav button{padding:5px 1px}nav{gap:3px}article{padding:10px 12px}}

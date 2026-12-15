@@ -90,3 +90,17 @@ assert.equal(projectData().unfinished,undefined);
 board.clientHeight=120;fit();assert.ok(zoom>0);
 `,context);
 console.log('Sketch recovery and resize tests passed');
+vm.runInContext(`
+replace(fresh());zoom=.1;
+items().push({...defaults('line'),p:[[100,100],[200,100]]});
+assert.equal(pickObject([150,150],-1),0);
+assert.equal(pickObject([150,180],-1),-1);
+doc.locked[3]=true;assert.equal(pickObject([150,100],-1),-1);
+doc.locked[3]=false;sel=0;
+const orig=current().p,initialHistory=past.length;
+drag={kind:'node',original:orig,moved:true,before:snapshot()};
+current().p=[[150,130],[200,100]];stopDrag(true);
+assert.deepEqual(current().p,orig);assert.equal(past.length,initialHistory);
+assert.throws(()=>validate({...doc,unfinished:{...defaults('arc'),p:[[0,1],[1,0],[3,3]]}}));
+`,context);
+console.log('Selection and drag cancellation tests passed');

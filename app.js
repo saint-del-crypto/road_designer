@@ -9,7 +9,7 @@ let preset=defaults('line'),past=[],future=[],timer,revision=0;
 const items=()=>doc.plans[doc.index].items,current=()=>items()[sel],clone=o=>JSON.parse(JSON.stringify(o));
 const hint=s=>$('hint').textContent=s;
 const snapshot=()=>({...clone({...doc,image:''}),image:doc.image});
-function record(){past.push(snapshot());if(past.length>55)past.shift();future=[]}
+function record(before=snapshot()){past.push(before);if(past.length>55)past.shift();future=[]}
 function dirty(){
  revision++;$('status').textContent='草稿儲存中';clearTimeout(timer);timer=setTimeout(autosave,350);
 }
@@ -24,6 +24,22 @@ function resumeSketch(){
  const pending=doc.unfinished;delete doc.unfinished;
  tool=pending.type;draft=pending.p;preset={...pending,p:[]};
  hint('已恢復未完成的'+labels[tool]+'，可繼續描繪');return true;
+}
+// A narrow painted stroke may be less than one screen pixel at overview zoom.
+function pickObject(p,direct){
+ const hit=items()[direct];
+ if(hit&&!doc.locked[layerOf[hit.type]]&&!['area','road','taper'].includes(hit.type))return direct;
+ let best=6/zoom,chosen=hit&&!doc.locked[layerOf[hit.type]]?direct:-1;
+ items().forEach((o,i)=>{
+  const l=layerOf[o.type];
+  if(doc.locked[l]||doc.hidden[l]||!['arc','line','curve','stop','cross'].includes(o.type))return;
+  const path=geometryOf(o,doc.m);
+  for(let j=1;j<path.length;j++){
+   const d=dist(p,project(p,path[j-1],path[j]));
+   if(d<=best){best=d;chosen=i}
+  }
+ });
+ return chosen;
 }
 function draftUI(){
  const active=draft.length>0;
@@ -130,6 +146,9 @@ function overlay(){
  const q=draft.length&&mouse?[...draft,mouse]:points;
  if(tool==='junction'&&mouse)html+='<g opacity=".72">'+junctionParts(mouse,doc.m,preset).map(o=>renderObject(o,doc.m)).join('')+'</g>';
  if(draft.length&&q.length>1&&layerOf[tool]!=null)html+='<g opacity=".75">'+renderObject({...preset,p:q},doc.m)+'</g>';
+ if(t&&['curve','arc','road','line'].includes(t.type)){
+  html+='<polyline fill="none" points="'+geometryOf(t,doc.m).join(' ')+'" stroke="#5fffdc" opacity=".35" stroke-width="'+6*z+'"/>';
+ }
  if(q.length>1)html+='<polyline fill="none" points="'+q.join(' ')+'" stroke="#55f4cf" stroke-width="'+1.8*z+'" stroke-dasharray="'+5*z+' '+3*z+'"/>';
  for(const [x,y] of points)html+='<circle cx="'+x+'" cy="'+y+'" r="'+5*z+'" fill="#173630" stroke="#65ffe1" stroke-width="'+2*z+'"/>';
  if(t&&t.type==='line')html+='<text x="'+points[0][0]+'" y="'+(points[0][1]-10*z)+'" fill="#61f5d5" stroke="#152434" stroke-width="'+3*z+'" paint-order="stroke" font-size="'+13*z+'">起</text>';
@@ -164,7 +183,10 @@ function properties(){
  else {el.type='number';el.min=min;el.max=max;el.step=key==='lanes'?1:'any'}
  el.value=o[key];el.checked=!!o[key];
  el.onchange=()=>{
- if(!el.checkValidity()||!el.value){properties();return}
+ if(!el.checkValidity()||!el.value){
+  hint(label+'輸入無效，已保留原值'+(el.type==='number'?'（範圍 '+min+'–'+max+'）':''));
+  el.value=o[key];return;
+ }
  if(current())record();
  o[key]=key==='lanes'?Number(el.value):el.type==='checkbox'?el.checked:el.type==='number'?+el.value:el.value;
  if(key==='style'&&el.value==='雙黃線')o.width=.1;
@@ -234,7 +256,7 @@ function alignArrow(o){
 function duplicate(p){if(!current())return;record();const o=clone(current());o.p=Array.isArray(p)?p:o.p.map(q=>add(q,[16/zoom,16/zoom]));sel=items().push(o)-1;changed()}
 function remove(){if(current()){record();items().splice(sel,1);sel=-1;changed()}}
 function choose(t){
- if(tool===t&&draft.length)return;
+ if(tool===t&&t!=='select')return;
  if(!abandon())return;
  reset();tool=t;preset=defaults(t);
  hint(({arc:'依序點起點、弧上點、終點',junction:'點選路口中心，右側設定可調整角度及臂長',select:'點選物件或拖動節點',scale:'點選已知距離的兩端',measure:'選取兩端測量距離',hand:'拖動平移畫布'})[t]||(single.includes(t)?'點一下放置，可連續放置':two.includes(t)?'點選起點與終點':'逐點描繪 · Enter 完成 · Backspace 退點'));
@@ -242,6 +264,7 @@ function choose(t){
 }
 Object.keys(labels).forEach((t,i)=>{
  const b=document.createElement('button');b.dataset.tool=t;b.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="'+icons[i]+'"/></svg>'+labels[t];
+ const key=({select:'V',line:'L',curve:'P',road:'R',text:'T',measure:'M',hand:'空白鍵'})[t];b.title=labels[t]+(key?' ('+key+')':'');
  b.onclick=()=>choose(t);$('tools').append(b);
 });
 function finish(){
@@ -274,7 +297,7 @@ function position(e){
  if(!snap||tool==='select'&&!drag||drag?.kind==='move')return p;
  let best=9/zoom;
  const test=q=>{const d=dist(q,p);if(d<best){best=d;magnet=q}};
- if(grid)test(p.map(v=>Math.round(v/doc.m)*doc.m));
+ if(grid){let s=doc.m;while(s*zoom<18)s*=5;test(p.map(v=>Math.round(v/s)*s))}
  items().forEach((o,i)=>{if(i===sel||doc.hidden[layerOf[o.type]])return;
  o.p.forEach((q,j)=>{test(q);if(j&&o.type!=='curve'&&o.type!=='arc'&&!o.bend)test(mid(q,o.p[j-1]))})});
  draft.forEach(test);return magnet||p;
@@ -302,7 +325,7 @@ board.onpointerdown=e=>{
  if(j>=0&&e.altKey){
  const o=current();if(o.p.length>(minimum(o.type))){record();o.p.splice(j,1);changed()}return;
  }
- if(j<0)sel=Number(e.target.closest('[data-id]')?.dataset.id??-1);
+ if(j<0)sel=pickObject(p,Number(e.target.closest('[data-id]')?.dataset.id??-1));
  if(current())drag={kind:j<0?'move':'node',j,start:p,original:current().p};
  refresh();
 };
@@ -312,14 +335,21 @@ board.onpointermove=e=>{
  $('coords').textContent='X '+(mouse[0]/doc.m).toFixed(2)+'　Y '+(mouse[1]/doc.m).toFixed(2)+' m';
  if(drag&&current()){
  const delta=sub(mouse,drag.start);
- if(!drag.moved){if(len(delta)*zoom<2)return;record();drag.moved=true}
+ if(!drag.moved){if(len(delta)*zoom<3)return;drag.before=snapshot();drag.moved=true}
  current().p=drag.original.map((p,j)=>drag.j<0?add(p,delta):j===drag.j?mouse:p);
  const group=$('drawing').querySelector('[data-id="'+sel+'"]');
  if(group)group.innerHTML=renderObject(current(),doc.m);
  overlay();
  }else if(tool!=='select')overlay();
 };
-board.onpointerup=board.onpointercancel=()=>{const moved=drag?.moved;drag=null;magnet=null;if(moved)changed();else overlay()};
+function stopDrag(cancel=false){
+ const state=drag;drag=null;magnet=null;
+ if(!state?.moved){overlay();return}
+ if(cancel){current().p=state.original;refresh();hint('已還原拖曳前的位置');return}
+ record(state.before);changed();
+}
+board.onpointerup=()=>stopDrag();
+board.onpointercancel=()=>stopDrag(true);
 board.ondblclick=e=>{
  if(tool!=='select'){if(!two.includes(tool))finish();return}
  const o=current();if(!o||!['line','area','hatch','road','curve'].includes(o.type))return;
@@ -369,7 +399,7 @@ function replace(a){
 function validate(a){
  const num=(n,max=1e8)=>Number.isFinite(n)&&Math.abs(n)<=max;
  const fail=()=>{throw Error('專案結構或數值錯誤')};
- if(!a||a.m<.00001||a.m>100000||![a.m,a.w,a.h].every(n=>num(n)&&n>0)||!num(a.light)||!num(a.alpha)||typeof a.name!=='string'||typeof a.image!=='string'||a.image&&!/^data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(a.image)||!Array.isArray(a.plans)||!Number.isInteger(a.index)||!a.plans[a.index]||![a.hidden,a.locked].every(Array.isArray))fail();
+ if(!a||a.w<1||a.h<1||a.m<.00001||a.m>100000||![a.m,a.w,a.h].every(n=>num(n)&&n>0)||!num(a.light)||!num(a.alpha)||typeof a.name!=='string'||typeof a.image!=='string'||a.image&&!/^data:image\/(png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(a.image)||!Array.isArray(a.plans)||!Number.isInteger(a.index)||!a.plans[a.index]||![a.hidden,a.locked].every(Array.isArray))fail();
  const plans=a.plans.slice();
  if(a.unfinished!=null){
   const o=a.unfinished;
@@ -393,7 +423,14 @@ function validate(a){
 async function loadFile(f){
  if(!f)return;
  try{
- if(/\.roadtw$/i.test(f.name)){replace(validate(JSON.parse(await f.text())));return}
+ if(/\.roadtw$/i.test(f.name)){
+  const project=validate(JSON.parse(await f.text()));
+  if(project.image){
+   const check=new Image();check.src=project.image;
+   try{await check.decode()}catch{throw Error('底圖損毀，已保留目前專案')}
+  }
+  replace(project);return;
+ }
  if(!['image/png','image/jpeg','image/webp'].includes(f.type))throw Error('請選取 PNG、JPG、WebP 或 .roadtw');
  const reader=new FileReader();
  const src=await new Promise((ok,no)=>{reader.onload=()=>ok(reader.result);reader.onerror=no;reader.readAsDataURL(f)});
@@ -483,12 +520,22 @@ $('layers').onclick=e=>{
  if(current()&&layerOf[current().type]===+l)sel=-1;
  changed();
 };
+for(const id of ['alpha','light'])$(id).oninput=e=>{
+ const value=+e.target.value;
+ if(id==='alpha')$('photo').style.opacity=doc.hidden[6]?0:value/100;
+ else $('photo').style.filter='brightness('+value+'%)';
+};
 for(const k of ['name','alpha','light'])$(k).onchange=e=>{record();doc[k]=k==='name'?e.target.value:+e.target.value;changed()};
 $('plan').onchange=e=>{if(!abandon()){$('plan').value=doc.index;return}doc.index=+e.target.value;reset();changed()};
 click('clone',()=>{if(!abandon())return;record();doc.index=doc.plans.push({name:'方案 '+(doc.plans.length+1),items:clone(items())})-1;reset();changed()});
 click('rename',()=>{const s=prompt('方案名稱',doc.plans[doc.index].name);if(s){record();doc.plans[doc.index].name=s;changed()}});
 window.onkeydown=e=>{
- if($('dialog').open)return;
+ if($('dialog').open||e.isComposing)return;
+ if(drag){
+  if(e.key==='Escape')stopDrag(true);
+  if(e.ctrlKey||e.metaKey)e.preventDefault();
+  return;
+ }
  const k=e.key.toLowerCase();
  if((e.ctrlKey||e.metaKey)&&k==='s'){e.preventDefault();document.activeElement.blur();return save()}
  if(e.target.matches('input,select,textarea'))return;
@@ -503,7 +550,7 @@ window.onkeydown=e=>{
  if(k==='delete')remove();
  const t=({v:'select',a:'select',l:'line',p:'curve',r:'road',m:'measure',t:'text'})[k];if(t)choose(t);
 };
-window.onkeyup=e=>{if(e.key===' ')pan=false};window.onblur=()=>pan=false;
+window.onkeyup=e=>{if(e.key===' ')pan=false};window.onblur=()=>{pan=false;if(drag)stopDrag(true)};
 window.onbeforeunload=e=>{
  if(revision!==persisted||drag?.moved){e.preventDefault();e.returnValue=true}
 };
@@ -511,7 +558,7 @@ document.onvisibilitychange=()=>{if(document.hidden&&revision!==persisted){clear
 window.onresize=camera;
 doc=demo();reset();fit();refresh();hint('示範路口 · 點選箭頭試編輯，或匯入自己的空拍圖');
 db.then(store=>{
- if(!store)return;
+ if(!store){$('status').textContent='請手動儲存';return}
  const req=store.transaction('project').objectStore('project').get('draft');
  req.onsuccess=()=>{if(req.result&&!revision&&!draft.length&&!drag){
  try{doc=validate(req.result);reset();if(!resumeSketch())hint('已恢復本機草稿');fit();refresh()}catch{hint('草稿格式不符，請開啟專案備份')}
